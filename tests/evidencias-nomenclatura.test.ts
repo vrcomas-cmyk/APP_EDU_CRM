@@ -7,9 +7,9 @@ import { describe, test, expect } from 'vitest';
 import { nomenclaturaEvidencia, abreviaturaTipo } from '../js/evidencias.js';
 
 const ctx = (cliente: string, tipo: string, sector = 'Antisépticos y alcohol') => ({
-    visita: { dia: '2025-10-15', cliente },
+    visita: { dia: '2025-11-30', cliente },
     sector: { nombre: sector },
-    actividad: { tipo }
+    actividad: { tipo, fecha_documento: '2025-10-15' }
 });
 
 describe('nomenclatura de evidencias', () => {
@@ -37,5 +37,13 @@ describe('nomenclatura de evidencias', () => {
     test('quita caracteres que un nombre de archivo no admite', () => {
         const n = nomenclaturaEvidencia(ctx('1 A/B', 'Capacitación', 'Sector: X*'), 'jpg');
         expect(n).not.toMatch(/[\\/:*?"<>|]/);
+    });
+});
+
+describe('sin fecha del documento', () => {
+    test('no usa la fecha de la visita', () => {
+        const c = ctx('1 A', 'Capacitación');
+        expect(nomenclaturaEvidencia({ ...c, actividad: { tipo: 'Capacitación' } }, 'pdf'))
+            .toMatch(/^SIN FECHA\. CAP/);
     });
 });

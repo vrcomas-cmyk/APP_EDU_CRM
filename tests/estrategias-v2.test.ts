@@ -107,7 +107,7 @@ describe('catálogos', () => {
         assert.deepEqual(gruposDeCliente(), ['Gobierno', 'Privado']);
     });
 
-    test('buscarMateriales con grupo excluye los de otro grupo', () => {
+    test('buscarMateriales con grupo excluye los de otro grupo y deja al final los sin grupo', () => {
         guardarCatalogo({
             materiales: [
                 { material: 'GASA SIMPLE', sector: 'GASAS', grupo_articulo: 'Gasas' },
@@ -115,7 +115,7 @@ describe('catálogos', () => {
                 { material: 'GASA SIN GRUPO', sector: 'GASAS' }
             ]
         });
-        assert.deepEqual(buscarMateriales('GASAS', 'gasa', 40, 'Gasas').map(m => m.material), ['GASA SIMPLE']);
+        assert.deepEqual(buscarMateriales('GASAS', 'gasa', 40, 'Gasas').map(m => m.material), ['GASA SIMPLE', 'GASA SIN GRUPO']);
         assert.equal(buscarMateriales('GASAS', 'gasa').length, 3, 'sin grupo no filtra');
     });
 

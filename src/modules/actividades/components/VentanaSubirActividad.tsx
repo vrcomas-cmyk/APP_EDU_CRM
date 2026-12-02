@@ -13,6 +13,7 @@
  * pueden abrir desde cualquiera de ellos, pero es la misma actividad, no una repetida.
  */
 
+import { useVersionCatalogo } from '@shared/hooks/useVersionCatalogo';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CabeceraCliente } from './CabeceraCliente';
 import {
@@ -52,7 +53,8 @@ export function VentanaSubirActividad({
     const visita = repo.obtenerVisita(visitaId);
 
     // Catálogo memoizado una vez, igual que en VentanaSector: el buscador filtra sobre esto.
-    const catalogo = useMemo(() => catalogoSectores(), []);
+    const versionCatalogo = useVersionCatalogo();
+    const catalogo = useMemo(() => catalogoSectores(), [versionCatalogo]);
 
     // Los mutadores de FormularioActividad reasignan propiedades de nivel superior (o uno
     // anidado, siempre con spread), nunca mutan en sitio — una copia superficial alcanza.

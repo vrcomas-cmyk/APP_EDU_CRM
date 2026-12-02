@@ -38,7 +38,8 @@ const PERMISOS = {
     ],
     analista: [
         'visitas.consultar', 'visitas.exportar', 'actividades.consultar', 'materiales.consultar',
-        'evidencias.consultar', 'comentarios.leer', 'dashboards.personal', 'dashboards.equipo',
+        'evidencias.consultar', 'evidencias.aprobar', 'evidencias.rechazar',
+        'evidencias.solicitar_correccion', 'comentarios.leer', 'dashboards.personal', 'dashboards.equipo',
         'dashboards.general', 'mi_dia.ver', 'indicadores.ver', 'revision.ver'
     ],
     gerente: [

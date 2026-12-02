@@ -129,7 +129,7 @@ export function guardarConCuotaSegura(clave, valorSerializado) {
     // De lo más barato de recuperar a lo más caro: respaldos de migración, bitácora ya subida y,
     // al final, el catálogo (se vuelve a bajar, pero pesa). Tras cada paso se reintenta: se libera
     // lo mínimo que haga falta, no todo de golpe.
-    const pasos = [liberarRespaldos, liberarBitacoraSubida, () => localStorage.removeItem(CLAVE_CATALOGO)];
+    const pasos = [liberarRespaldos, liberarBitacoraSubida, liberarCatalogo];
     for (const paso of pasos) {
         try { paso(); } catch { /* si un paso falla, se sigue con el siguiente */ }
         try {
@@ -140,6 +140,12 @@ export function guardarConCuotaSegura(clave, valorSerializado) {
         }
     }
     localStorage.setItem(clave, valorSerializado); // si esto también falla, se propaga
+}
+
+/** Sale de localStorage pero sigue en memoria: liberar espacio no deja sin clientes ni sectores. */
+function liberarCatalogo() {
+    catalogoEnMemoria = leerCatalogo() ?? catalogoEnMemoria;
+    localStorage.removeItem(CLAVE_CATALOGO);
 }
 
 /** Respaldos de migraciones viejas (`visitas_backup_v1…`): una copia entera de las visitas cada uno. */
@@ -271,7 +277,11 @@ export function adoptarVisitasPropias(remotas, correo) {
                 ...v,
                 sincronizado: true,
                 ...(conservarReagendas ? { reagendas: local.reagendas } : {}),
-                ...(pendiente ? { calendar_pendiente: true } : {})
+                ...(pendiente ? { calendar_pendiente: true } : {}),
+                // Mientras el espejo no devuelva el enlace de seguimiento, no se pierde el local.
+                ...(local?.id_visita_origen && !v.id_visita_origen
+                    ? { id_visita_origen: local.id_visita_origen, motivo_seguimiento: local.motivo_seguimiento }
+                    : {})
             };
         });
 
@@ -510,11 +520,13 @@ export function fusionarPendientesEquipo(remotos) {
 // escritura directa, nunca devuelva datos viejos. Quien llama NO debe mutar el resultado.
 let catalogoCrudo = null;
 let catalogoParseado = null;
+// Solo se llena cuando el catálogo no cabe en localStorage (o se sacó para hacer sitio).
+let catalogoEnMemoria = null;
 
 export function leerCatalogo() {
     try {
         const crudo = localStorage.getItem(CLAVE_CATALOGO);
-        if (!crudo) { catalogoCrudo = catalogoParseado = null; return null; }
+        if (!crudo) { catalogoCrudo = catalogoParseado = null; return catalogoEnMemoria; }
         if (crudo !== catalogoCrudo) {
             catalogoParseado = JSON.parse(crudo);
             catalogoCrudo = crudo;
@@ -529,9 +541,11 @@ export function leerCatalogo() {
 export function guardarCatalogo(datos) {
     try {
         localStorage.setItem(CLAVE_CATALOGO, JSON.stringify(datos));
+        catalogoEnMemoria = null;
     } catch (err) {
-        // No crítico: sin espacio para el catálogo nuevo, se sigue con el que ya había en
-        // caché (o sin catálogo, si tampoco cupo antes). Nunca a costa de una visita.
+        // No crítico: sin espacio, el catálogo nuevo se usa desde memoria. Nunca a costa de una visita.
+        catalogoEnMemoria = datos;
+        try { localStorage.removeItem(CLAVE_CATALOGO); } catch { /* se queda el anterior */ }
         console.error('No se pudo guardar el catálogo (posible cuota de localStorage):', err);
     }
 }

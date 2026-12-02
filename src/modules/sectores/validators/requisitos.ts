@@ -4,6 +4,7 @@
 
 import { esRequeridoEn } from '@core/puente';
 import type { Sector, Visita } from '@core/tipos';
+import { mismoTexto } from '@shared/services/texto';
 
 /**
  * Lo que el sector exige.
@@ -43,7 +44,7 @@ export function estrategiasDeSector<E extends { id: string; sector?: string }>(
     nombreSector: string
 ): E[] {
     const ids = new Set(visita.ids_estrategias?.length ? visita.ids_estrategias : visita.id_estrategia ? [visita.id_estrategia] : []);
-    return estrategias.filter(e => ids.has(e.id) && e.sector === nombreSector);
+    return estrategias.filter(e => ids.has(e.id) && mismoTexto(e.sector, nombreSector));
 }
 
 /** Grupos de artículo distintos entre varias estrategias; con 2 o más hay que redactar un objetivo por grupo. */

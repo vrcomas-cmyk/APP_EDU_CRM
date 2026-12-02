@@ -5,7 +5,8 @@
  * generan efectos, para que la regla de qué se copia y qué no pueda probarse sin montar nada.
  */
 
-import type { Visita, Sector, Sesion } from '@core/tipos';
+import type { Visita, Sector, Sesion, DatosGrupo } from '@core/tipos';
+import { claveTexto } from '@shared/services/texto';
 
 /** Se inyecta para que estas fábricas sean deterministas en las pruebas. */
 export type GeneradorId = (prefijo: string) => string;
@@ -30,6 +31,8 @@ export interface DatosNuevaVisita {
     origenes?: Record<string, string[]>;
     /** Quién solicita la actividad por sector (nombre → texto). */
     solicitados?: Record<string, string>;
+    /** Detalle por grupo de artículo (sector → grupo → datos), solo en sectores con varios. */
+    objetivosGrupo?: Record<string, Record<string, DatosGrupo>>;
 }
 
 /**
@@ -46,7 +49,7 @@ export function nuevaVisita(
     {
         dia = '', hora_inicio = '', hora_fin = '',
         cliente = '', zona, ejecutivo, id_estrategia, ids_estrategias, sectorNombres, objetivos,
-        origenes, solicitados
+        origenes, solicitados, objetivosGrupo
     }: DatosNuevaVisita,
     sesion: Sesion | null,
     nuevoId: GeneradorId
@@ -59,6 +62,7 @@ export function nuevaVisita(
         objetivo: objetivos?.[nombre]?.trim() || '',
         origen: [...(origenes?.[nombre] || [])],
         ...(solicitados?.[nombre]?.trim() ? { solicitado_por: solicitados[nombre]!.trim() } : {}),
+        ...(objetivosGrupo?.[nombre] ? { objetivos_grupo: objetivosGrupo[nombre] } : {}),
         actividades: [],
         // Estos vienen de la agenda o de una Estrategia, no se agregaron sobre la marcha.
         programado: true
@@ -135,6 +139,40 @@ export function duplicarVisita(
         sectores,
         sincronizado: false,
         borrador: true
+    };
+}
+
+/**
+ * Cita de regreso a partir de una visita (p. ej. "recoger una evidencia"): mismo cliente,
+ * hospital, sectores y estrategias, enlazada con la original. Fecha y horario van vacíos.
+ */
+export function crearSeguimiento(
+    original: Visita,
+    sesion: Sesion | null,
+    nuevoId: GeneradorId,
+    /** Qué sectores necesitan seguimiento (sin esto, todos) y las estrategias, para vincular solo las suyas. */
+    opciones: { sectorIds?: string[]; estrategias?: { id: string; sector?: string }[] } = {}
+): Visita {
+    const elegidos = (original.sectores || []).filter(s => !opciones.sectorIds || opciones.sectorIds.includes(s.id));
+    const nombres = new Set(elegidos.map(s => claveTexto(s.nombre)));
+    // Una estrategia sale solo si se sabe que su sector quedó fuera.
+    const sectorDe = new Map((opciones.estrategias || []).map(e => [e.id, e.sector]));
+    const ids = (original.ids_estrategias?.length ? original.ids_estrategias
+        : original.id_estrategia ? [original.id_estrategia] : [])
+        .filter(id => !sectorDe.get(id) || nombres.has(claveTexto(sectorDe.get(id))));
+    return {
+        ...duplicarVisita({ ...original, sectores: elegidos }, sesion, nuevoId),
+        dia: '',
+        hora_inicio: '',
+        hora_fin: '',
+        ...(original.tipo ? { tipo: original.tipo, motivo: original.motivo } : {}),
+        zona: original.zona,
+        ejecutivo: original.ejecutivo,
+        ...(original.es_prospecto ? { es_prospecto: true } : {}),
+        id_estrategia: ids[0],
+        ...(ids.length ? { ids_estrategias: ids } : {}),
+        id_visita_origen: original.id,
+        motivo_seguimiento: ''
     };
 }
 

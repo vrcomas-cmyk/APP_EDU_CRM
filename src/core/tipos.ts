@@ -134,7 +134,16 @@ export interface Actividad {
     sectores_ids?: string[];
 }
 
+/** Lo que se captura por grupo de artículo cuando un sector trabaja varios. */
+export interface DatosGrupo {
+    objetivo: string;
+    origen: string[];
+    solicitado: string;
+}
+
 export interface Sector {
+    /** Detalle por grupo de artículo; `objetivo`, `origen` y `solicitado_por` llevan el consolidado. */
+    objetivos_grupo?: Record<string, DatosGrupo>;
     id: string;
     /** Cuándo se agregó el sector (fecha de registro). */
     creado?: string;
@@ -152,6 +161,9 @@ export interface Sector {
 
 export interface Visita {
     id: string;
+    /** Si es una cita de seguimiento: la visita que la originó y para qué se regresa. */
+    id_visita_origen?: string;
+    motivo_seguimiento?: string;
     /** Cuándo se generó el registro de la visita (fecha de CAPTURA): distinta del día de la
      *  visita (`dia`) y de la fecha de cada documento. Nunca se reescribe. */
     creada?: string;

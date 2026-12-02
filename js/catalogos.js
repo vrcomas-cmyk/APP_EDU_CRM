@@ -384,7 +384,8 @@ export function clientesEnMisZonas() {
     const extra = misClientesExtra();
 
     const mapa = leerCatalogo()?.clientes_zona;
-    if (!mapa || typeof mapa !== 'object') return clientesDelCatalogo();
+    // Sin el mapa cliente→zona (aún no cargó) filtrar dejaría la lista vacía: mejor todos.
+    if (!mapa || typeof mapa !== 'object' || Object.keys(mapa).length === 0) return clientesDelCatalogo();
 
     const propias = new Set(zonas);
     const clientesExtra = new Set(extra);
@@ -403,7 +404,11 @@ export function clientesEnMisZonas() {
  */
 export function sectores() {
     const cat = leerCatalogo() || {};
-    const todos = Array.isArray(cat.sectores) ? cat.sectores : [];
+    let todos = Array.isArray(cat.sectores) ? cat.sectores : [];
+    // Si la lista no llegó pero los materiales sí, los sectores salen de ellos.
+    if (todos.length === 0 && Array.isArray(cat.materiales)) {
+        todos = [...new Set(cat.materiales.map(m => m.sector).filter(Boolean))];
+    }
     const ocultos = Array.isArray(cat.sectores_ocultos) ? cat.sectores_ocultos : [];
     return ordenarEs(ocultos.length === 0 ? todos : todos.filter(s => !ocultos.includes(s)));
 }
@@ -569,6 +574,9 @@ export function camposExtra(tipo) {
 
 // ---------- materiales ----------
 
+/** Sin mayúsculas, acentos ni espacios sobrantes (misma regla que `claveTexto` en TypeScript). */
+const claveNombre = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+
 /**
  * Materiales del sector que se está registrando, y solo de ese.
  *
@@ -582,8 +590,8 @@ export function materialesDe(sectores) {
 
     // Acepta un sector o varios ("Subir actividad" aplica una actividad a varios a la vez). Con
     // varios, un mismo material puede estar en más de un sector: se ofrece una sola vez.
-    const elegidos = new Set([].concat(sectores ?? []));
-    const delosElegidos = todos.filter(m => elegidos.has(m.sector));
+    const elegidos = new Set([].concat(sectores ?? []).map(claveNombre));
+    const delosElegidos = todos.filter(m => elegidos.has(claveNombre(m.sector)));
     if (elegidos.size > 1) {
         const vistos = new Set();
         return ordenarEs(delosElegidos.filter(m => {
@@ -600,10 +608,14 @@ export function materialesDe(sectores) {
  * debe encontrar "GASA SIMPLE 10X10 CM", que no contiene esa cadena literal.
  */
 export function buscarMateriales(sector, consulta, limite = 40, grupo = '') {
-    // Con grupo, estricto: solo los materiales de ese grupo de artículo, ninguno sin grupo.
+    // Con grupo: los de ese grupo y, al final, los que la hoja no clasificó (no se esconden).
+    const delSector = materialesDe(sector);
     const lista = grupo
-        ? materialesDe(sector).filter(m => m.grupo_articulo === grupo)
-        : materialesDe(sector);
+        ? [
+            ...delSector.filter(m => claveNombre(m.grupo_articulo) === claveNombre(grupo)),
+            ...delSector.filter(m => !claveNombre(m.grupo_articulo))
+        ]
+        : delSector;
     const q = (consulta || '').trim().toLowerCase();
     if (!q) return lista.slice(0, limite);
 
@@ -659,7 +671,7 @@ export function gruposDeSector(sector) {
     const todos = leerCatalogo()?.materiales;
     if (!Array.isArray(todos) || todos.length === 0) return gruposArticulo();
 
-    const deEsteSector = todos.filter(m => m.sector === sector);
+    const deEsteSector = todos.filter(m => claveNombre(m.sector) === claveNombre(sector));
     const grupos = [...new Set(deEsteSector.map(m => m.grupo_articulo).filter(Boolean))];
     return grupos.length > 0 ? ordenarEs(grupos) : gruposArticulo();
 }

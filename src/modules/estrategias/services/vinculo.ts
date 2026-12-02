@@ -8,6 +8,7 @@
  */
 
 import type { Actividad, Estrategia, Sector, Visita } from '@core/tipos';
+import { claveTexto, mismoTexto } from '@shared/services/texto';
 
 type ConEstrategias = Pick<Visita, 'id_estrategia' | 'ids_estrategias'>;
 
@@ -33,13 +34,13 @@ export function estrategiasPendientesPara(
 ): Estrategia[] {
     if (!visita.cliente) return [];
     const yaVinculadas = new Set(idsEstrategiasDe(visita));
-    const sectoresVisita = new Set((visita.sectores || []).map(s => s.nombre).filter(Boolean));
+    const sectoresVisita = new Set((visita.sectores || []).map(s => claveTexto(s.nombre)).filter(Boolean));
 
     return estrategias.filter(e =>
         estrategiaVigente(e) &&
         e.cliente === visita.cliente &&
         !yaVinculadas.has(e.id) &&
-        (sectoresVisita.size === 0 || (!!e.sector && sectoresVisita.has(e.sector)))
+        (sectoresVisita.size === 0 || (!!e.sector && sectoresVisita.has(claveTexto(e.sector))))
     );
 }
 
@@ -72,7 +73,7 @@ export function aplicarSeleccion(
     for (const id of nuevos) {
         if (previos.has(id)) continue;
         const nombre = sectorDe(id);
-        if (nombre && !visita.sectores.some(s => s.nombre === nombre)) {
+        if (nombre && !visita.sectores.some(s => mismoTexto(s.nombre, nombre))) {
             visita.sectores.push({
                 id: nuevoId('s'), creado: new Date().toISOString(), nombre, objetivo: '', origen: [], actividades: [], programado: true
             });
@@ -83,10 +84,10 @@ export function aplicarSeleccion(
         if (nuevos.has(id)) continue;
         const nombre = sectorDe(id);
         if (!nombre) continue;
-        const otraLoUsa = [...nuevos].some(otro => sectorDe(otro) === nombre);
+        const otraLoUsa = [...nuevos].some(otro => mismoTexto(sectorDe(otro), nombre));
         if (otraLoUsa) continue;
 
-        const i = visita.sectores.findIndex(s => s.nombre === nombre);
+        const i = visita.sectores.findIndex(s => mismoTexto(s.nombre, nombre));
         const sector = visita.sectores[i];
         if (sector && sector.programado === true && !(sector.actividades?.length)) {
             visita.sectores.splice(i, 1);
@@ -137,13 +138,13 @@ export function estrategiasTrabajadas(
 
     const trabajadas: string[] = [];
     for (const estrategia of marcadas) {
-        const sector = (visita.sectores || []).find(s => s.nombre === estrategia.sector);
+        const sector = (visita.sectores || []).find(s => mismoTexto(s.nombre, estrategia.sector));
         if (!sector) continue;
 
         const actividades = actividadesGuardadasDe(visita, sector);
         if (actividades.length === 0) continue;
 
-        const mismoSector = marcadas.filter(e => e.sector === estrategia.sector);
+        const mismoSector = marcadas.filter(e => mismoTexto(e.sector, estrategia.sector));
         if (mismoSector.length === 1 || !estrategia.grupo_articulo) {
             trabajadas.push(estrategia.id);
             continue;
@@ -184,7 +185,7 @@ export function actividadesDeSector(
         if (visita.cliente !== cliente) continue;
         if (!idsEstrategiasDe(visita).some(id => ids.has(id))) continue;
 
-        const propio = (visita.sectores || []).find(s => s.nombre === sector);
+        const propio = (visita.sectores || []).find(s => mismoTexto(s.nombre, sector));
         if (!propio) continue;
 
         const vistas = new Set<string>();
