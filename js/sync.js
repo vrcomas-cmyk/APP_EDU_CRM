@@ -15,6 +15,7 @@ import {
     leerPendientes, guardarPendientes as persistirPendientes, fusionarPendientesEquipo
 } from './storage.js';
 import { normalizarZona, fechaDocumentoFaltante } from './catalogos.js';
+import { nombreParaEvidencia } from './evidencias.js';
 import { ordenarEs } from './orden.js';
 import { eventosPendientes, marcarSincronizados } from './eventos.js';
 import {
@@ -32,6 +33,8 @@ import {
 import { CLIENT_ID as CALENDAR_CLIENT_ID, sesionActual } from './auth.js';
 import { simulacionActiva } from './simulacion.js';
 
+import { guardarCache, leerCache } from './cacheLocal.js';
+
 // ---------- catálogos ----------
 
 const CLAVE_CATALOGO_DESCARGADO = 'pdt:catalogo-descargado';
@@ -46,17 +49,95 @@ const CLAVE_CATALOGO_DESCARGADO = 'pdt:catalogo-descargado';
 export function catalogoEsFresco(maxEdadMs) {
     try {
         const t = Number(localStorage.getItem(CLAVE_CATALOGO_DESCARGADO));
-        return Boolean(leerCatalogo()) && t > 0 && Date.now() - t < maxEdadMs;
+        return Boolean(leerCatalogo()) && pendientesDelServidor.length === 0 && t > 0 && Date.now() - t < maxEdadMs;
     } catch {
         return false;
     }
 }
 
-export async function descargarCatalogo() {
-    const datos = await leerCatalogos();
-    guardarCatalogo(ordenarClientes(normalizarZonasDelCatalogo(datos)));
-    try { localStorage.setItem(CLAVE_CATALOGO_DESCARGADO, String(Date.now())); } catch { /* sin cuota: solo se pierde la marca */ }
-    return datos;
+/** Secciones que, vacías, dejan sin poder generar una visita: nunca pisan una copia que sí tenía datos. */
+const SECCIONES_ESENCIALES = [
+    'clientes', 'clientes_zona', 'clientes_grupo', 'ejecutivos', 'sectores', 'materiales',
+    'grupos_articulo', 'educadores', 'tipos_actividad'
+];
+
+const vacio = (v) => !v || (typeof v === 'object' && Object.keys(v).length === 0);
+
+/** Lo nuevo sobre lo que ya había: lo que no llegó (o llegó vacío siendo esencial) se conserva. */
+export function fusionarCatalogo(previo, nuevo) {
+    const salida = { ...previo, ...nuevo };
+    for (const seccion of SECCIONES_ESENCIALES) {
+        if (vacio(nuevo[seccion]) && !vacio(previo?.[seccion])) salida[seccion] = previo[seccion];
+    }
+    delete salida.faltantes;
+    return salida;
+}
+
+let pendientesDelServidor = [];
+let descargaEnVuelo = null;
+let ultimoError = '';
+
+export function estadoCatalogo() {
+    return { cargando: Boolean(descargaEnVuelo), error: ultimoError, faltantes: [...pendientesDelServidor] };
+}
+
+function avisarCatalogo(nombre, detail) {
+    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(nombre, { detail }));
+}
+
+/**
+ * Baja el catálogo y lo guarda. `fresco` (por defecto) salta la caché del servidor; la bajada
+ * automática pasa `false`. Dos peticiones automáticas simultáneas comparten una sola descarga.
+ */
+export function descargarCatalogo({ fresco = true } = {}) {
+    if (descargaEnVuelo && !fresco) return descargaEnVuelo;
+    const tarea = bajarCatalogo(fresco);
+    descargaEnVuelo = tarea;
+    avisarCatalogo('pdt:catalogo-estado');
+    const terminar = () => {
+        if (descargaEnVuelo === tarea) descargaEnVuelo = null;
+        avisarCatalogo('pdt:catalogo-estado');
+    };
+    tarea.then(terminar, terminar);
+    return tarea;
+}
+
+async function bajarCatalogo(fresco) {
+    try {
+        const datos = await leerCatalogos({ fresco });
+        // Un error del servidor llega con HTTP 200: guardarlo borraría clientes y sectores.
+        if (!datos || typeof datos !== 'object' || datos.status === 'error') {
+            throw new Error(datos?.message || 'El servidor no devolvió el catálogo.');
+        }
+        const previo = leerCatalogo();
+        const nuevo = fusionarCatalogo(previo, ordenarClientes(normalizarZonasDelCatalogo(datos)));
+        const cambio = JSON.stringify(previo) !== JSON.stringify(nuevo);
+        pendientesDelServidor = Array.isArray(datos.faltantes) ? datos.faltantes : [];
+        ultimoError = '';
+        if (cambio) {
+            guardarCatalogo(nuevo);
+            guardarCache(CACHE_COMPARTIDA, 'catalogo', nuevo);
+        }
+        try { localStorage.setItem(CLAVE_CATALOGO_DESCARGADO, String(Date.now())); } catch { /* sin cuota: solo se pierde la marca */ }
+        if (cambio) avisarCatalogo('pdt:catalogo-actualizado', { primera: !previo });
+        return datos;
+    } catch (err) {
+        ultimoError = err?.message || 'No se pudo descargar el catálogo.';
+        throw err;
+    }
+}
+
+/** El catálogo es igual para todos: su respaldo no depende de la cuenta. */
+const CACHE_COMPARTIDA = 'catalogo-compartido';
+
+/** Sin catálogo en localStorage (se liberó por falta de espacio), se recupera el respaldo. */
+export async function restaurarCatalogo() {
+    if (leerCatalogo()) return false;
+    const respaldo = await leerCache(CACHE_COMPARTIDA, 'catalogo');
+    if (!respaldo || leerCatalogo()) return false;
+    guardarCatalogo(respaldo);
+    avisarCatalogo('pdt:catalogo-actualizado', { primera: true });
+    return true;
 }
 
 /**
@@ -269,7 +350,8 @@ export async function subirEvidencia(idActividad) {
     }
 
     const token = sesionActual()?.sesion_token || '';
-    const nombre = entrada.actividad.evidencia?.nombre || `${idActividad}`;
+    // Se arma al subir: la fecha del documento pudo capturarse o corregirse después de adjuntar.
+    const nombre = nombreParaEvidencia(idActividad, { type: entrada.actividad.evidencia?.mime || blob.type });
 
     const { ruta } = await subirEvidenciaAStorage(token, idActividad, nombre, blob);
     await rpcEstricto('pdt_evidencia_registrar_sesion', {
@@ -290,7 +372,7 @@ export async function subirEvidencia(idActividad) {
             if (!act) continue;
 
             act.evidencia = {
-                ...act.evidencia, estado: 'subida', url: resultado.url,
+                ...act.evidencia, estado: 'subida', url: resultado.url, nombre,
                 // Ya no hay nada que reintentar: el error anterior (si lo hubo) no debe quedar.
                 ultimo_error: undefined, intentos: undefined, ultimo_intento: undefined
             };

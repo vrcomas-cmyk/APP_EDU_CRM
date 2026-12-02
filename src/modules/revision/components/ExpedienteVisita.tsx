@@ -11,6 +11,8 @@
 
 import type { Actividad, Sector, Visita } from '@core/tipos';
 import { miniaturaEvidencia, urlEvidencia, fechaCorta } from '@core/puente';
+import { hiloComentarios, AMBITOS } from '../../../../js/hilo.js';
+import { Seguimiento } from '@modules/visitas/components/Seguimiento';
 import { pideOrigen, textoMaterial } from '../services/materiales';
 import { NodoVanilla } from '@shared/components/NodoVanilla';
 
@@ -18,12 +20,18 @@ export function ExpedienteVisita({ visita }: { visita: Visita }) {
     const sectores = visita.sectores || [];
 
     if (sectores.length === 0) {
-        return <p className="ayuda">Esta visita no tiene sectores registrados.</p>;
+        return (
+            <>
+                <Seguimiento visita={visita} />
+                <p className="ayuda">Esta visita no tiene sectores registrados.</p>
+            </>
+        );
     }
 
     return (
         <div className="expediente">
-            {sectores.map(s => <BloqueSector key={s.id} sector={s} />)}
+            <Seguimiento visita={visita} />
+            {sectores.map(s => <BloqueSector key={s.id} sector={s} visita={visita} />)}
         </div>
     );
 }
@@ -61,7 +69,7 @@ export function MiniaturasDeVisita({ visita }: { visita: Visita }) {
     );
 }
 
-function BloqueSector({ sector }: { sector: Sector }) {
+function BloqueSector({ sector, visita }: { sector: Sector; visita: Visita }) {
     const actividades = sector.actividades || [];
 
     return (
@@ -73,12 +81,12 @@ function BloqueSector({ sector }: { sector: Sector }) {
 
             {actividades.length === 0
                 ? <p className="ayuda">Sin actividades registradas.</p>
-                : actividades.map(a => <BloqueActividad key={a.id} actividad={a} />)}
+                : actividades.map(a => <BloqueActividad key={a.id} actividad={a} visita={visita} />)}
         </div>
     );
 }
 
-function BloqueActividad({ actividad }: { actividad: Actividad }) {
+function BloqueActividad({ actividad, visita }: { actividad: Actividad; visita: Visita }) {
     const materiales = actividad.materiales || [];
     const contacto = actividad.contacto;
     const tieneEvidencia = Boolean(urlEvidencia(actividad));
@@ -106,6 +114,18 @@ function BloqueActividad({ actividad }: { actividad: Actividad }) {
                     Contacto: {contacto.nombre}{contacto.cargo ? ` (${contacto.cargo})` : ''}
                     {contacto.servicio ? ` · ${contacto.servicio}` : ''}
                 </p>
+            )}
+
+            {tieneEvidencia && (
+                <div className="campo">
+                    <span className="campo-lbl">Comentarios de la evidencia</span>
+                    <NodoVanilla
+                        clave={`evidencia-${actividad.id}`}
+                        construir={() => hiloComentarios({
+                            ambito: AMBITOS.EVIDENCIA, idAmbito: actividad.id, visita, compacto: true
+                        } as never)}
+                    />
+                </div>
             )}
 
             {actividad.fecha_documento && (

@@ -191,6 +191,7 @@ export const guardarCatalogosAdmin = _sync.guardarCatalogosAdmin as (
     cambios: BorradorCatalogo
 ) => Promise<unknown>;
 export const descargarCatalogo = _sync.descargarCatalogo as () => Promise<unknown>;
+export const estadoCatalogo = _sync.estadoCatalogo as () => { cargando: boolean; error: string; faltantes: string[] };
 
 /** Roles, catálogo de capacidades y usuarios, en una sola ida. Ver `js/sync.js: leerRBAC`. */
 export const leerRBAC = _sync.leerRBAC as () => Promise<{

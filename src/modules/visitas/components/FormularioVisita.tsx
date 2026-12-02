@@ -6,6 +6,8 @@
  * Reagendar, que deja historial.
  */
 
+import { AvisoCatalogo } from '@shared/components/AvisoCatalogo';
+import { useVersionCatalogo } from '@shared/hooks/useVersionCatalogo';
 import { useCallback, useMemo, useRef } from 'react';
 import { Combo, filtrar } from '@shared/components/Combo';
 import {
@@ -253,7 +255,8 @@ function CampoCliente({ visita, editar }: { visita: Visita; editar: Props['edita
     // Solo los clientes de MIS zonas (titular + cobertura vigente) — sin ninguna asignada,
     // `clientesEnMisZonas` ya cae sola al catálogo completo. Se lee una vez: son hasta ~11,500
     // y releerlos en cada tecla recorre el arreglo entero.
-    const clientes = useMemo(() => clientesEnMisZonas(), []);
+    const versionCatalogo = useVersionCatalogo();
+    const clientes = useMemo(() => clientesEnMisZonas(), [versionCatalogo]);
     // Minúsculas precalculadas una sola vez: si no, cada tecla vuelve a hacer `.toLowerCase()`
     // de las 11,500 entradas dentro de `filtrar`, y ese es el campo que más se escribe.
     const clientesLower = useMemo(() => clientes.map(c => c.toLowerCase()), [clientes]);
@@ -266,6 +269,7 @@ function CampoCliente({ visita, editar }: { visita: Visita; editar: Props['edita
 
     return (
         <>
+            <AvisoCatalogo />
             <Combo
                 etiqueta="Cliente"
                 valor={prospecto ? 'Prospecto' : (visita.cliente || '')}

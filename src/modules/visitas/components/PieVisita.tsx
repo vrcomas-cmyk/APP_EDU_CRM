@@ -18,6 +18,7 @@ interface PropsPie {
     onCerrar: () => void;
     onGuardar: () => void;
     onDuplicar: () => void;
+    onSeguimiento: () => void;
     onReagendar: () => void;
     onCancelar: () => void;
 }
@@ -74,7 +75,7 @@ function PieBorrador({ visita, onCerrar, onGuardar }: PropsPie) {
 }
 
 function PieGuardada({
-    visita, reagendando, guardadoReciente, soloLectura, onCerrar, onDuplicar, onReagendar, onCancelar
+    visita, reagendando, guardadoReciente, soloLectura, onCerrar, onDuplicar, onSeguimiento, onReagendar, onCancelar
 }: PropsPie) {
     // Reagendar y cancelar dejan de tener sentido una vez que se marcó la salida: la visita
     // ya ocurrió, y moverla reescribiría un hecho. Tampoco tienen sentido sobre la visita de
@@ -91,6 +92,8 @@ function PieGuardada({
             <span style={{ flex: 1 }} />
 
             <button type="button" className="btn-txt" onClick={onDuplicar}>⧉ Duplicar</button>
+            <button type="button" className="btn-txt" onClick={onSeguimiento}
+                    title="Nueva cita para regresar, enlazada con esta visita">↪ Seguimiento</button>
 
             {movible && (
                 <>

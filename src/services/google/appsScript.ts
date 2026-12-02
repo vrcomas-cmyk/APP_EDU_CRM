@@ -124,7 +124,7 @@ export async function postear<T extends RespuestaAppsScript = RespuestaAppsScrip
 const TIMEOUT_CATALOGO_MS = 60_000;
 
 /** GET sin parámetros: devuelve los catálogos. Es la única lectura pública del script. */
-export async function leerCatalogos<T = unknown>(): Promise<T> {
+export async function leerCatalogos<T = unknown>({ fresco = false } = {}): Promise<T> {
     if (APPS_SCRIPT_PENDIENTE) {
         throw new ErrorDeRed(
             'Esta app de prueba todavía no tiene un Apps Script propio configurado: no hay ' +
@@ -139,7 +139,9 @@ export async function leerCatalogos<T = unknown>(): Promise<T> {
     const reloj = setTimeout(() => control.abort(), TIMEOUT_CATALOGO_MS);
     let respuesta: Response;
     try {
-        respuesta = await fetch(APPS_SCRIPT_URL, { signal: control.signal });
+        // `fresco` salta la caché del servidor: lo usa quien acaba de guardar o pide actualizar.
+        const url = fresco ? `${APPS_SCRIPT_URL}${APPS_SCRIPT_URL.includes('?') ? '&' : '?'}fresco=1` : APPS_SCRIPT_URL;
+        respuesta = await fetch(url, { signal: control.signal });
     } catch (err) {
         const abortado = err instanceof Error && err.name === 'AbortError';
         throw new ErrorDeRed(

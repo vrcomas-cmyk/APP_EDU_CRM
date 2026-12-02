@@ -18,9 +18,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { sectores as catalogoSectores, origenes, leerEstrategias, type Avisar } from '@core/puente';
 
 import {
-    faltaEnSector, sectorCompleto, podarAgregadosIncompletos, sectoresLibres,
-    estrategiasDeSector, gruposDeEstrategias
+    faltaEnSector, podarAgregadosIncompletos, sectoresLibres,
+    estrategiasDeSector
 } from '../validators/requisitos';
+import { sectoresACapturar, datosPorGrupo, aplicarDatosPorGrupo, gruposIncompletos, GRUPO_VACIO } from '@modules/estrategias/services/capturaSector';
+import { CapturaGrupo } from '@modules/estrategias/components/CapturaGrupo';
+import { mismoTexto } from '@shared/services/texto';
+import { AvisoCatalogo } from '@shared/components/AvisoCatalogo';
+import { useVersionCatalogo } from '@shared/hooks/useVersionCatalogo';
 import { filtrarSectores } from '../services/busqueda';
 import * as repo from '@modules/visitas/repository/visitasRepo';
 import type { Sector, Visita } from '@core/tipos';
@@ -156,7 +161,8 @@ function PasoElegir({ visita, onElegir, onCorregir, onCerrar }: {
 }) {
     const [consulta, setConsulta] = useState('');
 
-    const catalogo = useMemo(() => catalogoSectores(), []);
+    const versionCatalogo = useVersionCatalogo();
+    const catalogo = useMemo(() => catalogoSectores(), [versionCatalogo]);
     const libres = useMemo(() => sectoresLibres(catalogo, visita), [catalogo, visita]);
     const encontrados = useMemo(() => filtrarSectores(libres, consulta), [libres, consulta]);
 
@@ -185,6 +191,8 @@ function PasoElegir({ visita, onElegir, onCorregir, onCerrar }: {
                     </div>
                 </div>
             )}
+
+            <AvisoCatalogo />
 
             {catalogo.length === 0 ? (
                 <p className="ayuda">
@@ -265,8 +273,9 @@ function PasoCompletar({ visita, sector, editar, avisar, onListo }: {
         visita, leerEstrategias().filter(e => e.cliente === visita.cliente), sector.nombre
     ), [visita, sector.nombre]);
     const desdeEstrategia = estrategiasVinculadas.length > 0;
-    const gruposVinculados = useMemo(() => gruposDeEstrategias(estrategiasVinculadas), [estrategiasVinculadas]);
-    const variosGrupos = gruposVinculados.length >= 2;
+    const grupos = useMemo(() => sectoresACapturar(estrategiasVinculadas)[0]?.grupos ?? [], [estrategiasVinculadas]);
+    const variosGrupos = grupos.length >= 2;
+    const listaOrigenes = useMemo(() => origenes(), []);
 
     // Ya sellado: se abre para consultarlo, no para cambiarlo.
     if (sector.guardado) {
@@ -290,12 +299,30 @@ function PasoCompletar({ visita, sector, editar, avisar, onListo }: {
         );
     }
 
-    const falta = faltaEnSector(sector, { desdeEstrategia });
+    const porGrupo = variosGrupos ? datosPorGrupo(sector, grupos) : {};
+    const falta = variosGrupos
+        ? gruposIncompletos(porGrupo).map(g => `datos de ${g}`)
+        : faltaEnSector(sector, { desdeEstrategia });
     const listo = falta.length === 0;
 
     return (
         <div className="modal-body">
-            {(desdeEstrategia || esVisibleEn('sector', 'objetivo')) && (
+            {variosGrupos && grupos.map((grupo, i) => (
+                <CapturaGrupo
+                    key={grupo} grupo={grupo} conTitulo origenes={listaOrigenes}
+                    datos={porGrupo[grupo] ?? GRUPO_VACIO}
+                    previo={i > 0 ? porGrupo[grupos[i - 1]!] : undefined}
+                    referencias={estrategiasVinculadas
+                        .filter(e => mismoTexto(e.grupo_articulo, grupo))
+                        .map(e => ({ id: e.id, texto: e.proyecto || e.descripcion || 'sin más detalle' }))}
+                    onCambio={(cambio) => editarSector(s => {
+                        const actual = datosPorGrupo(s, grupos);
+                        aplicarDatosPorGrupo(s, grupos, { ...actual, [grupo]: { ...(actual[grupo] ?? GRUPO_VACIO), ...cambio } });
+                    })}
+                />
+            ))}
+
+            {!variosGrupos && (desdeEstrategia || esVisibleEn('sector', 'objetivo')) && (
                 <label className="campo">
                     <span className="campo-lbl">{desdeEstrategia ? 'Objetivo de la visita *' : rotuloEn('sector', 'objetivo', 'Objetivo')}</span>
                     {estrategiasVinculadas.map(e => (
@@ -304,17 +331,8 @@ function PasoCompletar({ visita, sector, editar, avisar, onListo }: {
                             {e.proyecto || e.descripcion || 'sin más detalle'}
                         </p>
                     ))}
-                    {variosGrupos && (
-                        <p className="ayuda">
-                            Este sector trabaja {gruposVinculados.length} grupos de artículo
-                            ({gruposVinculados.join(', ')}). Redacta el objetivo para cada artículo;
-                            puede ser el mismo para ambos.
-                        </p>
-                    )}
                     <input
-                        type="text" className="inp" placeholder={variosGrupos
-                            ? gruposVinculados.map(g => `${g}: …`).join(' / ')
-                            : '¿Qué se busca lograr aquí?'}
+                        type="text" className="inp" placeholder="¿Qué se busca lograr aquí?"
                         value={sector.objetivo || ''}
                         autoFocus
                         onChange={(e) => editarSector(s => { s.objetivo = e.target.value; })}
@@ -322,11 +340,11 @@ function PasoCompletar({ visita, sector, editar, avisar, onListo }: {
                 </label>
             )}
 
-            {(desdeEstrategia || esVisibleEn('sector', 'origen')) && (
+            {!variosGrupos && (desdeEstrategia || esVisibleEn('sector', 'origen')) && (
                 <ChipsOrigen sector={sector} editarSector={editarSector} />
             )}
 
-            {(desdeEstrategia || esVisibleEn('sector', 'solicitado_por')) && (
+            {!variosGrupos && (desdeEstrategia || esVisibleEn('sector', 'solicitado_por')) && (
                 <label className="campo">
                     <span className="campo-lbl">{rotuloEn('sector', 'solicitado_por', 'Solicitado por')}</span>
                     <input
@@ -361,7 +379,7 @@ function PasoCompletar({ visita, sector, editar, avisar, onListo }: {
                     disabled={!listo}
                     title={listo ? undefined : `Falta: ${falta.join(', ')}`}
                     onClick={() => {
-                        if (!sectorCompleto(sector, { desdeEstrategia })) return;   // el botón ya está deshabilitado; cinturón
+                        if (!listo) return;   // el botón ya está deshabilitado; cinturón
 
                         // El SELLO lo pone Guardar visita, no este botón: mientras la visita
                         // sea borrador todo sigue corrigiéndose, y sellar aquí mentiría.

@@ -12,7 +12,7 @@ import {
 import { eventosPendientes } from './eventos.js';
 import { fechaDocumentoFaltante } from './catalogos.js';
 import {
-    descargarCatalogo, catalogoEsFresco, sincronizarTodo, descargarVisitasEquipo, descargarRevisiones, descargarComentarios,
+    descargarCatalogo, catalogoEsFresco, restaurarCatalogo, sincronizarTodo, descargarVisitasEquipo, descargarRevisiones, descargarComentarios,
     progresoSubidaEvidencias, evidenciasSinArchivoLocal, descargarAvisos
 } from './sync.js';
 import { ponerAvisos, olvidarAvisos } from './avisos.js';
@@ -409,6 +409,12 @@ async function hidratarDesdeCache() {
 function iniciarApp() {
     appIniciada = true;
     hidratarDesdeCache();
+    restaurarCatalogo().catch(err => console.warn('No se pudo restaurar el catálogo:', err));
+    window.addEventListener('pdt:catalogo-actualizado', (e) => {
+        pintarAccesos();   // el catálogo pudo cambiar
+        toast(e.detail?.primera ? 'Clientes, sectores y materiales cargados.' : 'Se actualizaron los catálogos.',
+            { estado: 'completa' });
+    });
 
     configurarToken(() => {
         const sesion = sesionActual();
@@ -714,6 +720,9 @@ export function toast(texto, { estado = null, accion = null, ms } = {}) {
 
 // ---------- conexión y sync ----------
 
+function reiniciarIntentosDeCatalogo() { intentoCatalogo = 0; }
+window.addEventListener('online', reiniciarIntentosDeCatalogo);
+
 function alCambiarConexion() {
     if (navigator.onLine) {
         // La sesión propia (`sesion_token`) no caduca sola —a diferencia del viejo id_token de
@@ -877,22 +886,33 @@ async function sincronizar({ manual = false, reintentoPorConexion = false } = {}
 // repetirlo en cada sincronización, foco o aviso de realtime.
 const EDAD_MAXIMA_CATALOGO_MS = 30 * 60 * 1000;
 
+const ESPERAS_REINTENTO_CATALOGO_MS = [5000, 15000, 45000, 120000];
+let intentoCatalogo = 0;
+let reintentoCatalogo = null;
+
 async function descargarCatalogoSiSePuede() {
     if (catalogoEsFresco(EDAD_MAXIMA_CATALOGO_MS)) return false;
+    if (!leerCatalogo() && intentoCatalogo === 0) toast('Cargando clientes, sectores y materiales…', { estado: 'programada' });
     try {
-        await descargarCatalogo();
-        pintarAccesos();   // el catálogo pudo cambiar
-        // Los temas personalizados viven en el catálogo (`js/catalogos.js`): si Administración
-        // agregó o quitó uno desde otro dispositivo, el selector del header debe reflejarlo
-        // sin esperar a un recargado. Ver `js/tema.js:initTema`.
-        window.dispatchEvent(new CustomEvent('pdt:catalogo-actualizado'));
+        const datos = await descargarCatalogo({ fresco: false });
+        if (datos?.faltantes?.length) reintentarCatalogo();
+        else intentoCatalogo = 0;
         return true;
     } catch (err) {
-        // Silencioso a propósito: el catálogo cacheado sirve, y no hay nada que el
-        // educador pueda hacer al respecto en un pasillo.
+        // La copia guardada sirve; lo que falte lo dice el aviso de cada formulario.
         console.error('No se pudieron descargar los catálogos:', err);
+        reintentarCatalogo();
         return false;
     }
+}
+
+/** Reintento en segundo plano, cada vez más espaciado; después queda el ciclo normal. */
+function reintentarCatalogo() {
+    if (reintentoCatalogo || intentoCatalogo >= ESPERAS_REINTENTO_CATALOGO_MS.length) return;
+    reintentoCatalogo = setTimeout(() => {
+        reintentoCatalogo = null;
+        descargarCatalogoSiSePuede();
+    }, ESPERAS_REINTENTO_CATALOGO_MS[intentoCatalogo++]);
 }
 
 export function catalogo() {

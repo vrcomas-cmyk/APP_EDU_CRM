@@ -7,13 +7,10 @@
  * Funciones puras: sin almacenamiento ni React, para probar las reglas solas.
  */
 
-import type { Estrategia } from '@core/tipos';
+import type { DatosGrupo, Estrategia, Sector } from '@core/tipos';
+import { claveTexto } from '@shared/services/texto';
 
-export interface DatosGrupo {
-    objetivo: string;
-    origen: string[];
-    solicitado: string;
-}
+export type { DatosGrupo };
 
 export const GRUPO_VACIO: DatosGrupo = { objetivo: '', origen: [], solicitado: '' };
 
@@ -27,12 +24,16 @@ export interface SectorACapturar {
 }
 
 export function sectoresACapturar(seleccionadas: Estrategia[]): SectorACapturar[] {
-    const mapa = new Map<string, Set<string>>();
+    // Variantes de escritura del mismo sector son una sola tarjeta; se conserva el primer nombre.
+    const mapa = new Map<string, { sector: string; grupos: Set<string> }>();
     for (const e of seleccionadas) {
         if (!e.sector) continue;
-        mapa.set(e.sector, (mapa.get(e.sector) ?? new Set<string>()).add(e.grupo_articulo || ''));
+        const k = claveTexto(e.sector);
+        const previo = mapa.get(k) ?? { sector: e.sector, grupos: new Set<string>() };
+        previo.grupos.add(e.grupo_articulo || '');
+        mapa.set(k, previo);
     }
-    return [...mapa.entries()].map(([sector, grupos]) => ({ sector, grupos: [...grupos] }));
+    return [...mapa.values()].map(({ sector, grupos }) => ({ sector, grupos: [...grupos] }));
 }
 
 const completo = (d?: DatosGrupo) =>
@@ -72,4 +73,44 @@ export function consolidarPorSector(sectores: SectorACapturar[], datos: Record<s
         solicitados[sector] = unicos(filas.map(f => f.d.solicitado)).join(', ');
     }
     return { objetivos, origenes, solicitados };
+}
+
+/**
+ * Lo capturado por grupo en un sector ya creado. Si la visita no trae el detalle (anterior a esto,
+ * o bajada del servidor, que solo guarda el consolidado) se reconstruye desde el consolidado:
+ * "GRUPO: texto; …" se reparte, y un texto único vale para todos.
+ */
+export function datosPorGrupo(
+    sector: Pick<Sector, 'objetivo' | 'origen' | 'solicitado_por' | 'objetivos_grupo'>,
+    grupos: string[]
+): Record<string, DatosGrupo> {
+    const total = sector.objetivo || '';
+    const tramos = total.split('; ');
+    const repartido = grupos.some(g => g && tramos.some(t => t.startsWith(`${g}: `)));
+    return Object.fromEntries(grupos.map(g => {
+        const guardado = sector.objetivos_grupo?.[g];
+        if (guardado) return [g, guardado];
+        if (sector.objetivos_grupo) return [g, GRUPO_VACIO];
+        const propio = tramos.find(t => g && t.startsWith(`${g}: `));
+        return [g, {
+            objetivo: repartido ? (propio?.slice(g.length + 2) ?? '') : total,
+            origen: [...(sector.origen || [])],
+            solicitado: sector.solicitado_por || ''
+        }];
+    }));
+}
+
+/** Guarda el detalle por grupo y actualiza el consolidado que leen Sheets y el resto de la app. */
+export function aplicarDatosPorGrupo(sector: Sector, grupos: string[], porGrupo: Record<string, DatosGrupo>): void {
+    const datos = Object.fromEntries(grupos.map(g => [claveGrupo(sector.nombre, g), porGrupo[g] ?? GRUPO_VACIO]));
+    const c = consolidarPorSector([{ sector: sector.nombre, grupos }], datos);
+    sector.objetivos_grupo = porGrupo;
+    sector.objetivo = c.objetivos[sector.nombre] ?? '';
+    sector.origen = c.origenes[sector.nombre] ?? [];
+    sector.solicitado_por = c.solicitados[sector.nombre] ?? '';
+}
+
+/** Grupos de un sector a los que les falta algún dato. */
+export function gruposIncompletos(porGrupo: Record<string, DatosGrupo>): string[] {
+    return Object.entries(porGrupo).filter(([, d]) => !completo(d)).map(([g]) => g || 'sin grupo');
 }

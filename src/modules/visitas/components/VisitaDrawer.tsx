@@ -20,7 +20,7 @@ import {
 } from '@core/puente';
 
 import { useVisita } from '../hooks/useVisita';
-import { selloDeGuardado, sellarVisita, duplicarVisita } from '../services/fabricas';
+import { selloDeGuardado, sellarVisita, duplicarVisita, crearSeguimiento } from '../services/fabricas';
 import { faltaParaGuardar, tieneCapturaPerdible } from '../validators/requisitos';
 import { reflejarEnCalendar, quitarDeCalendar } from '../services/calendarSync';
 import { puedeEditarVisita, motivoDeBloqueo } from '../permissions/edicion';
@@ -33,8 +33,10 @@ import { ListaSectores } from './ListaSectores';
 import { CabeceraSector, CuerpoSector } from './NivelSector';
 import { BloqueReagendar, HistorialReagendas } from './BloqueReagendar';
 import { PieVisita } from './PieVisita';
+import { Seguimiento } from './Seguimiento';
+import { ElegirSeguimiento } from './ElegirSeguimiento';
 import { rotuloEn } from '@shared/services/campos';
-import { esRequeridoEn } from '@core/puente';
+import { esRequeridoEn, leerEstrategias } from '@core/puente';
 import type { Visita } from '@core/tipos';
 import { Icono } from '@shared/components/Icono';
 
@@ -84,6 +86,7 @@ export function VisitaDrawer({
     const anfitrionVentanas = useRef<HTMLDivElement>(null);
 
     const [sectorId, setSectorId] = useState<string | null>(null);
+    const [eligiendoSeguimiento, setEligiendoSeguimiento] = useState(false);
     const [reagendando, setReagendando] = useState(false);
     const [guardadoReciente, setGuardadoReciente] = useState(false);
     const [pidiendoCancelacion, setPidiendoCancelacion] = useState(false);
@@ -312,6 +315,13 @@ export function VisitaDrawer({
         abrirOtraVisita(copia.id);
     }
 
+    function seguimiento(v: Visita, sectorIds: string[]) {
+        setEligiendoSeguimiento(false);
+        const cita = crearSeguimiento(v, sesionActual(), repo.nuevoId, { sectorIds, estrategias: leerEstrategias() });
+        repo.agregarVisita(cita);
+        abrirOtraVisita(cita.id);
+    }
+
     // Nunca en blanco: si la visita ya no está en el almacén (se borró en otra pestaña, o no se
     // pudo guardar) el drawer lo dice y deja cerrar, en vez de no pintar nada.
     if (!visita) {
@@ -386,7 +396,10 @@ export function VisitaDrawer({
 
                         <div className="drawer-body">
                             {visita.borrador ? (
-                                <FormularioVisita visita={visita} editar={editarBorrador} avisar={avisar} />
+                                <>
+                                    <Seguimiento visita={visita} editar={editarBorrador} onAbrir={abrirOtraVisita} />
+                                    <FormularioVisita visita={visita} editar={editarBorrador} avisar={avisar} />
+                                </>
                             ) : (
                                 <>
                                     {soloLectura && (
@@ -428,6 +441,8 @@ export function VisitaDrawer({
                                                 : <BloqueCheck visita={visita} avisar={avisar} soloLectura={soloLectura}
                                                                abrirOtraVisita={abrirOtraVisita}
                                                                alTerminar={() => { refrescar(); alCambiar(); }} />}
+
+                                            <Seguimiento visita={visita} editar={soloLectura ? undefined : editar} onAbrir={abrirOtraVisita} />
 
                                             <PanelInformacion visita={visita} editar={editar} />
 
@@ -487,6 +502,14 @@ export function VisitaDrawer({
                     </>
                 )}
 
+                {eligiendoSeguimiento && (
+                    <ElegirSeguimiento
+                        visita={visita}
+                        onCancelar={() => setEligiendoSeguimiento(false)}
+                        onCrear={(ids) => seguimiento(visita, ids)}
+                    />
+                )}
+
                 <PieVisita
                     visita={visita}
                     enSector={Boolean(sector)}
@@ -497,6 +520,7 @@ export function VisitaDrawer({
                     onCerrar={cerrar}
                     onGuardar={guardarVisita}
                     onDuplicar={() => duplicar(visita)}
+                    onSeguimiento={() => setEligiendoSeguimiento(true)}
                     onReagendar={() => {
                         // Reagendar vive en la pestaña Historial: si se activa desde Captura o
                         // Sectores sin cambiar de pestaña, el formulario se monta pero no hay

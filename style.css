@@ -2566,8 +2566,8 @@ button.tarjeta-sector-cab { cursor: pointer; }
 .chip-tooltip { position: relative; }
 .chip-tooltip[data-ayuda]:hover::after,
 .chip-tooltip[data-ayuda]:focus-visible::after {
-  content: attr(data-ayuda); position: absolute; left: 0; top: calc(100% + 6px); z-index: 30;
-  width: max-content; max-width: min(260px, 80vw); padding: 8px 10px; border-radius: var(--r-sm);
+  content: attr(data-ayuda); position: absolute; left: var(--ayuda-x, 0); top: calc(100% + 6px); z-index: 30;
+  width: max-content; max-width: var(--ayuda-ancho, min(260px, 80vw)); padding: 8px 10px; border-radius: var(--r-sm);
   background: var(--ink); color: var(--paper); font-size: .78rem; font-weight: 400; line-height: 1.35;
   white-space: normal; text-align: left; pointer-events: none; box-shadow: 0 4px 14px rgba(0, 0, 0, .25);
 }

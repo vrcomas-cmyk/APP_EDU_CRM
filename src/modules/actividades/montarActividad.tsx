@@ -26,6 +26,7 @@ import { abrirModalMaterial } from '../../../js/materiales.js';
 import { controlEvidencia, vistaEvidencia } from '../../../js/evidencias.js';
 import { miniaturaEvidencia } from '../../../js/vistaprevia.js';
 import { hiloComentarios, AMBITOS } from '../../../js/hilo.js';
+import { obtenerVisita } from '@modules/visitas/repository/visitasRepo';
 
 export interface OpcionesActividad {
     host: HTMLElement;
@@ -146,6 +147,15 @@ export function abrirActividad({
                                 ? vistaEvidencia(act)
                                 : controlEvidencia(act, { alCambiar: alCambiarYRepintar, alToast } as never)
                         );
+                        const visita = obtenerVisita(visitaId);
+                        if (visita && (act.evidencia?.estado === 'local' || act.evidencia?.estado === 'subida')) {
+                            const titulo = document.createElement('span');
+                            titulo.className = 'campo-lbl';
+                            titulo.textContent = 'Comentarios de la evidencia';
+                            fila.append(titulo, hiloComentarios({
+                                ambito: AMBITOS.EVIDENCIA, idAmbito: act.id, visita, alToast, compacto: true
+                            } as never));
+                        }
                         return fila;
                     }}
                     construirComentarios={(act: Actividad, visita: Visita) => hiloComentarios({

@@ -21,6 +21,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { estrategiasTrabajadas, actividadesDeSector, idsEstrategiasDe, estrategiaVigente, type ActividadDeEstrategia } from '../services/vinculo';
 import { ModalDesenlace, BotonesDesenlace } from './ModalDesenlace';
+import { CapturaGrupo } from './CapturaGrupo';
+import { AvisoCatalogo } from '@shared/components/AvisoCatalogo';
+import { useVersionCatalogo } from '@shared/hooks/useVersionCatalogo';
+import { mismoTexto } from '@shared/services/texto';
 import { moneda, aNumeroMoneda } from '../services/moneda';
 import {
     sectoresACapturar, sectorCompleto, faltantes, consolidarPorSector, claveGrupo, GRUPO_VACIO, type DatosGrupo
@@ -297,12 +301,13 @@ export function Estrategias({ avisar }: { avisar?: Avisar }) {
         return mapa;
     }, [version]);
 
-    const catalogoSectores = useMemo(() => sectores(), []);
+    const versionCatalogo = useVersionCatalogo();
+    const catalogoSectores = useMemo(() => sectores(), [versionCatalogo]);
     // Con un sector elegido, solo los grupos que de verdad se trabajan ahí (ver
     // `gruposDeSector` en catalogos.js) — sin sector, el catálogo completo.
-    const catalogoGrupos = useMemo(() => gruposDeSector(fSector), [fSector]);
+    const catalogoGrupos = useMemo(() => gruposDeSector(fSector), [fSector, versionCatalogo]);
     // Solo los clientes de MIS zonas — sin ninguna asignada, ya cae al catálogo completo.
-    const catalogoClientes = useMemo(() => clientesEnMisZonas(), []);
+    const catalogoClientes = useMemo(() => clientesEnMisZonas(), [versionCatalogo]);
 
     // Cambiar de sector puede dejar el grupo elegido fuera de la lista nueva — mantenerlo
     // filtraría por algo que ya no aparece en el select, silencioso y confuso.
@@ -321,6 +326,8 @@ export function Estrategias({ avisar }: { avisar?: Avisar }) {
                 <h2>Estrategias</h2>
                 <p className="eyebrow">Cliente × Sector × Grupo de artículo — el plan que guía las próximas visitas</p>
             </header>
+
+            <AvisoCatalogo />
 
             <div className="filtros">
                 <Combo
@@ -1213,67 +1220,15 @@ function GenerarVisita({ cliente, estrategias, onCerrar, onGenerada }: {
                                     const clave = claveGrupo(sector, grupo);
                                     const d = datos[clave] ?? GRUPO_VACIO;
                                     const previo = i > 0 ? datos[claveGrupo(sector, grupos[i - 1])] : undefined;
-                                    const delGrupo = seleccionadas.filter(e => e.sector === sector && (e.grupo_articulo || '') === grupo);
+                                    const delGrupo = seleccionadas.filter(e => mismoTexto(e.sector, sector) && (e.grupo_articulo || '') === grupo);
                                     return (
-                                        <div className="sub-grupo" key={clave}>
-                                            {grupos.length > 1 && (
-                                                <div className="admin-fila">
-                                                    <span className="campo-lbl">Grupo de artículo: {grupo || 'sin grupo'}</span>
-                                                    <span style={{ flex: 1 }} />
-                                                    {i > 0 && (
-                                                        <button
-                                                            type="button" className="btn-txt"
-                                                            disabled={!previo || (!previo.objetivo && !previo.origen.length && !previo.solicitado)}
-                                                            title="Copia objetivo, solicitado por y origen del grupo anterior"
-                                                            onClick={() => previo && poner(clave, {
-                                                                objetivo: previo.objetivo, origen: [...previo.origen], solicitado: previo.solicitado
-                                                            })}
-                                                        >
-                                                            Repetir lo del grupo anterior
-                                                        </button>
-                                                    )}
-                                                </div>
-                                            )}
-                                            {delGrupo.map(e => (
-                                                <p className="ayuda" key={e.id}>
-                                                    Objetivo de la estrategia: {e.proyecto || e.descripcion || 'sin más detalle'}
-                                                </p>
-                                            ))}
-
-                                            <label className="campo">
-                                                <span className="campo-lbl">Objetivo de la visita *</span>
-                                                <input
-                                                    type="text" className="inp" placeholder="¿Qué se busca lograr en esta visita?"
-                                                    value={d.objetivo} onChange={(ev) => poner(clave, { objetivo: ev.target.value })}
-                                                />
-                                            </label>
-                                            <label className="campo">
-                                                <span className="campo-lbl">Solicitado por *</span>
-                                                <input
-                                                    type="text" className="inp" placeholder="Nombre de quien pidió la actividad"
-                                                    value={d.solicitado} onChange={(ev) => poner(clave, { solicitado: ev.target.value })}
-                                                />
-                                            </label>
-                                            <div className="campo">
-                                                <span className="campo-lbl">Origen de la actividad *</span>
-                                                <div className="chips">
-                                                    {listaOrigenes.map(o => {
-                                                        const activo = d.origen.includes(o);
-                                                        return (
-                                                            <button
-                                                                key={o} type="button" aria-pressed={activo}
-                                                                className={'chip' + (activo ? ' on' : '')}
-                                                                onClick={() => poner(clave, {
-                                                                    origen: activo ? d.origen.filter(x => x !== o) : [...d.origen, o]
-                                                                })}
-                                                            >
-                                                                {o}
-                                                            </button>
-                                                        );
-                                                    })}
-                                                </div>
-                                            </div>
-                                        </div>
+                                        <CapturaGrupo
+                                            key={clave} grupo={grupo} datos={d} origenes={listaOrigenes}
+                                            conTitulo={grupos.length > 1}
+                                            previo={i > 0 ? (previo ?? GRUPO_VACIO) : undefined}
+                                            referencias={delGrupo.map(e => ({ id: e.id, texto: e.proyecto || e.descripcion || 'sin más detalle' }))}
+                                            onCambio={(cambio) => poner(clave, cambio)}
+                                        />
                                     );
                                 })}
                             </section>
@@ -1301,7 +1256,11 @@ function GenerarVisita({ cliente, estrategias, onCerrar, onGenerada }: {
                                     sectorNombres: sectores,
                                     objetivos,
                                     origenes: origenElegido,
-                                    solicitados
+                                    solicitados,
+                                    objetivosGrupo: Object.fromEntries(porCapturar.filter(s => s.grupos.length > 1).map(s => [
+                                        s.sector,
+                                        Object.fromEntries(s.grupos.map(g => [g, datos[claveGrupo(s.sector, g)] ?? GRUPO_VACIO]))
+                                    ]))
                                 });
                                 if (abierta) onGenerada(); else onCerrar();
                             }}
@@ -1313,6 +1272,16 @@ function GenerarVisita({ cliente, estrategias, onCerrar, onGenerada }: {
             </div>
         </div>
     );
+}
+
+/** Ancho y desplazamiento del globo de ayuda para que quepa dentro del modal, esté donde esté el chip. */
+function ubicarAyuda(chip: HTMLElement) {
+    const marco = (chip.closest('.modal-body') ?? document.body).getBoundingClientRect();
+    const rect = chip.getBoundingClientRect();
+    const ancho = Math.min(320, Math.max(0, marco.width - 24));
+    const x = Math.max(marco.left + 12 - rect.left, Math.min(0, marco.right - 12 - ancho - rect.left));
+    chip.style.setProperty('--ayuda-ancho', `${ancho}px`);
+    chip.style.setProperty('--ayuda-x', `${x}px`);
 }
 
 function FormularioEstrategia({ estrategia, sectores, clientes, onGuardar, onCerrar }: {
@@ -1403,6 +1372,8 @@ function FormularioEstrategia({ estrategia, sectores, clientes, onGuardar, onCer
                                             className={'chip chip-tooltip' + (activo ? ' on' : '')}
                                             data-ayuda={ayuda || undefined}
                                             aria-label={ayuda ? `${o}: ${ayuda}` : o}
+                                            onMouseEnter={(ev) => ubicarAyuda(ev.currentTarget)}
+                                            onFocus={(ev) => ubicarAyuda(ev.currentTarget)}
                                             onClick={() => setTipoEstrategia(activo ? '' : o)}
                                         >
                                             {o}
@@ -1410,6 +1381,10 @@ function FormularioEstrategia({ estrategia, sectores, clientes, onGuardar, onCer
                                     );
                                 })}
                             </div>
+                            {/* En pantallas táctiles no hay cursor: la del tipo elegido queda a la vista. */}
+                            {tipoEstrategia && descripcionTipoEstrategia(tipoEstrategia) && (
+                                <p className="ayuda">{descripcionTipoEstrategia(tipoEstrategia)}</p>
+                            )}
                         </div>
                     )}
 

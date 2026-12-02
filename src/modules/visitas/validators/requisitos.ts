@@ -10,7 +10,7 @@
  */
 
 import type { Visita } from '@core/tipos';
-import { esVisitaCliente, clientesEnMisZonas, esRequeridoEn, leerEstrategias } from '@core/puente';
+import { esVisitaCliente, clientesEnMisZonas, esRequeridoEn, leerEstrategias, sectores, estadoCatalogo } from '@core/puente';
 import { idsEstrategiasDe } from '@modules/estrategias/services/vinculo';
 
 /**
@@ -79,7 +79,10 @@ export function faltaParaGuardar(visita: Visita): string[] {
 
     // Solo la visita a cliente exige sector: una administrativa o de evento nace con el suyo
     // propio al guardar (ver `sellarVisita`), sin catálogo que elegir.
-    if (cliente && esRequeridoEn('visita', 'sectores') && !(visita.sectores || []).length) {
+    // Si la descarga falló y no hay ni un sector que elegir, no se exige: la cita se puede agendar
+    // y el sector se agrega cuando cargue el catálogo.
+    const sinSectoresQueElegir = Boolean(estadoCatalogo().error) && sectores().length === 0;
+    if (cliente && esRequeridoEn('visita', 'sectores') && !(visita.sectores || []).length && !sinSectoresQueElegir) {
         falta.push('Al menos un sector');
     }
 

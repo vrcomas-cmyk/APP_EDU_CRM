@@ -411,44 +411,111 @@ const ENCABEZADOS_EVENTOS = [
 
 // ---------- ENTRADA HTTP ----------
 
-function doGet() {
+function doGet(e) {
     try {
+        var fresco = !!(e && e.parameter && e.parameter.fresco);
+        if (!fresco) {
+            var guardado = leerCacheCatalogo();
+            if (guardado) return ContentService.createTextOutput(guardado).setMimeType(ContentService.MimeType.JSON);
+        }
+
         var db = SpreadsheetApp.openById(SHEET_DB_ID);
-        return json({
-            educadores: leerEducadores(db),
-            sectores: leerSectores(db),
-            grupos_articulo: leerGruposArticulo(db),
-            clientes: leerClientes(db),
-            clientes_zona: leerClientesZona(db),
-            clientes_grupo: leerClientesGrupo(db),
-            ejecutivos: leerEjecutivos(db),
-            // Si estas pestañas no existen todavía, van vacías y la PWA usa sus valores
-            // por defecto: la app funciona desde el primer día, sin configurar nada.
-            tipos_actividad: leerTipos(),
-            origenes: leerOrigenes(db),
-            areas: leerAreas(db),
-            unidades: leerUnidades(db),
-            tipos_evidencia: leerTiposEvidencia(db),
-            sectores_ocultos: leerSectoresOcultos(db),
-            admins: leerAdmins(db),
-            materiales: leerMateriales(db),
-            temas: leerTemas(db),
-            // Modo (obligatorio/opcional/oculto) de cada campo de Visita, Sector y Estrategia.
-            // `null` mientras nadie haya guardado: la PWA lo usa para saber que aún rigen los
-            // valores heredados.
-            formularios: leerCamposFormularios(db),
-            // Reglas ajustables (dígitos/caracteres mínimos del origen del material). `null` sin configurar.
-            reglas_captura: leerReglasCaptura(db),
-            // Catálogos de Estrategia viven en Supabase (pdt_estrategia_tipos/pdt_etapas), no
-            // en esta hoja — se administran desde Administración, pero cualquiera necesita
-            // verlos para elegir "Estrategia"/"Etapa" al capturar. Solo los activos, en orden.
-            estrategia_tipos: leerCatalogoEstrategiaTipos(),
-            etapas_estrategia: leerCatalogoEtapas(),
-            estatus_estrategia: leerCatalogoEstatus()
-        });
+        var salida = {};
+        var faltantes = [];
+        // Cada sección por separado: si una hoja o Supabase fallan, el resto del catálogo llega
+        // igual y la PWA conserva lo que ya tenía de la que falló.
+        var seccion = function (nombre, leer) {
+            try { salida[nombre] = leer(); }
+            catch (err) { faltantes.push(nombre); console.error('Catálogo "' + nombre + '": ' + err); }
+        };
+
+        seccion('educadores', function () { return leerEducadores(db); });
+        seccion('sectores', function () { return leerSectores(db); });
+        seccion('grupos_articulo', function () { return leerGruposArticulo(db); });
+        seccion('clientes', function () { return leerClientes(db); });
+        seccion('clientes_zona', function () { return leerClientesZona(db); });
+        seccion('clientes_grupo', function () { return leerClientesGrupo(db); });
+        seccion('ejecutivos', function () { return leerEjecutivos(db); });
+        // Si estas pestañas no existen todavía, van vacías y la PWA usa sus valores
+        // por defecto: la app funciona desde el primer día, sin configurar nada.
+        seccion('tipos_actividad', function () { return leerTipos(); });
+        seccion('origenes', function () { return leerOrigenes(db); });
+        seccion('areas', function () { return leerAreas(db); });
+        seccion('unidades', function () { return leerUnidades(db); });
+        seccion('tipos_evidencia', function () { return leerTiposEvidencia(db); });
+        seccion('sectores_ocultos', function () { return leerSectoresOcultos(db); });
+        seccion('admins', function () { return leerAdmins(db); });
+        seccion('materiales', function () { return leerMateriales(db); });
+        seccion('temas', function () { return leerTemas(db); });
+        // Modo (obligatorio/opcional/oculto) de cada campo de Visita, Sector y Estrategia.
+        // `null` mientras nadie haya guardado: la PWA lo usa para saber que aún rigen los
+        // valores heredados.
+        seccion('formularios', function () { return leerCamposFormularios(db); });
+        // Reglas ajustables (dígitos/caracteres mínimos del origen del material). `null` sin configurar.
+        seccion('reglas_captura', function () { return leerReglasCaptura(db); });
+        // Catálogos de Estrategia viven en Supabase (pdt_estrategia_tipos/pdt_etapas), no
+        // en esta hoja — se administran desde Administración, pero cualquiera necesita
+        // verlos para elegir "Estrategia"/"Etapa" al capturar. Solo los activos, en orden.
+        seccion('estrategia_tipos', leerCatalogoEstrategiaTipos);
+        seccion('etapas_estrategia', leerCatalogoEtapas);
+        seccion('estatus_estrategia', leerCatalogoEstatus);
+
+        if (faltantes.length) salida.faltantes = faltantes;
+        var texto = JSON.stringify(salida);
+        // Una respuesta incompleta no se guarda: el siguiente intento debe volver a leer.
+        if (!faltantes.length) guardarCacheCatalogo(texto);
+        return ContentService.createTextOutput(texto).setMimeType(ContentService.MimeType.JSON);
     } catch (err) {
         return json({ status: 'error', message: String(err) });
     }
+}
+
+// ---------- CACHÉ DEL CATÁLOGO ----------
+// Armarlo abre ~15 hojas; con la caché, todos los dispositivos comparten una sola lectura. Un
+// cambio hecho a mano en las hojas tarda como mucho TTL_CATALOGO_SEG en verse. CacheService
+// admite ~100 KB por llave, así que se guarda en trozos.
+
+const LLAVE_CATALOGO = 'cat_';
+const TTL_CATALOGO_SEG = 300;
+const TROZO_CATALOGO = 30000;
+const ACCIONES_QUE_CAMBIAN_CATALOGO = ['guardarCatalogosAdmin', 'guardarEstrategiaTipos', 'guardarEtapas'];
+
+function leerCacheCatalogo() {
+    try {
+        var cache = CacheService.getScriptCache();
+        var total = Number(cache.get(LLAVE_CATALOGO + 'n'));
+        if (!total) return null;
+        var llaves = [];
+        for (var i = 0; i < total; i++) llaves.push(LLAVE_CATALOGO + i);
+        var trozos = cache.getAll(llaves);
+        var texto = '';
+        for (var j = 0; j < total; j++) {
+            if (!trozos[llaves[j]]) return null;
+            texto += trozos[llaves[j]];
+        }
+        JSON.parse(texto); // trozos de dos generaciones distintas no deben salir
+        return texto;
+    } catch (err) {
+        return null;
+    }
+}
+
+function guardarCacheCatalogo(texto) {
+    try {
+        var partes = {};
+        var total = 0;
+        for (var i = 0; i < texto.length; i += TROZO_CATALOGO) {
+            partes[LLAVE_CATALOGO + total++] = texto.substring(i, i + TROZO_CATALOGO);
+        }
+        partes[LLAVE_CATALOGO + 'n'] = String(total);
+        CacheService.getScriptCache().putAll(partes, TTL_CATALOGO_SEG);
+    } catch (err) {
+        console.error('No se pudo guardar la caché del catálogo: ' + err);
+    }
+}
+
+function olvidarCacheCatalogo() {
+    CacheService.getScriptCache().remove(LLAVE_CATALOGO + 'n');
 }
 
 // Todas las escrituras requieren identidad verificada. Antes esto era anónimo por diseño
@@ -499,6 +566,8 @@ function doPost(e) {
             identidad = resolverIdentidad(body);
             if (!identidad.ok) return json({ status: 'error', message: identidad.error });
         }
+
+        if (ACCIONES_QUE_CAMBIAN_CATALOGO.indexOf(body.action) !== -1) olvidarCacheCatalogo();
 
         switch (body.action) {
             case 'canjearCodigoGoogle':
@@ -567,6 +636,7 @@ function doPost(e) {
     } catch (err) {
         return json({ status: 'error', message: String(err) });
     } finally {
+        if (body && ACCIONES_QUE_CAMBIAN_CATALOGO.indexOf(body.action) !== -1) olvidarCacheCatalogo();
         if (lock) lock.releaseLock();
     }
 }
@@ -1991,7 +2061,7 @@ function leerEstrategias() {
 /** Solo los tipos de estrategia ACTIVOS, en orden — para el selector de captura. */
 function leerCatalogoEstrategiaTipos() {
     var r = supabaseRPC('pdt_estrategia_tipos_admin', {});
-    if (!r) return [];
+    if (!r) throw new Error('Sin respuesta de Supabase');
     return r.filter(function (t) { return t.activo; })
             .sort(function (a, b) { return a.orden - b.orden; })
             .map(function (t) { return { nombre: t.nombre, descripcion: t.descripcion || '' }; });
@@ -2000,7 +2070,7 @@ function leerCatalogoEstrategiaTipos() {
 /** Solo las etapas ACTIVAS, en orden — para el selector de captura. */
 function leerCatalogoEtapas() {
     var r = supabaseRPC('pdt_etapas_admin', {});
-    if (!r) return [];
+    if (!r) throw new Error('Sin respuesta de Supabase');
     return r.filter(function (t) { return t.activo; })
             .sort(function (a, b) { return a.orden - b.orden; })
             .map(function (t) { return t.nombre; });
@@ -2009,7 +2079,7 @@ function leerCatalogoEtapas() {
 /** Estatus de estrategia ACTIVOS, en orden — para el selector de captura. */
 function leerCatalogoEstatus() {
     var r = supabaseRPC('pdt_estrategia_estatus_lista', {});
-    if (!r) return [];
+    if (!r) throw new Error('Sin respuesta de Supabase');
     return r.filter(function (t) { return t.activo; })
             .sort(function (a, b) { return a.orden - b.orden; })
             .map(function (t) { return t.nombre; });

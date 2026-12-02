@@ -51,7 +51,7 @@ export async function adjuntarEvidencia(idActividad, archivo, { fecha_documento 
     const blob = esPDF ? archivo : await comprimirImagen(archivo);
     await guardarArchivo(idActividad, blob);
 
-    const nombre = nombreParaEvidencia(idActividad, archivo);
+    const nombre = nombreParaEvidencia(idActividad, blob, fecha_documento);
     const visita = escribirEvidencia(idActividad, {
         estado: 'local',
         nombre,
@@ -76,7 +76,12 @@ export async function quitarEvidencia(idActividad) {
 
 /** Fija (o corrige) la fecha del documento de una actividad cuyo archivo ya se adjuntó. */
 export function fijarFechaDocumento(idActividad, fecha) {
-    const visita = escribirEvidencia(idActividad, {}, { fecha_documento: fecha });
+    // Un archivo que aún no se sube toma el nombre con la fecha nueva; uno ya subido conserva el suyo.
+    const evidencia = contextoDe(idActividad)?.actividad.evidencia;
+    const cambio = evidencia?.estado === 'local' && fecha
+        ? { nombre: nombreParaEvidencia(idActividad, { type: evidencia.mime }, fecha) }
+        : {};
+    const visita = escribirEvidencia(idActividad, cambio, { fecha_documento: fecha });
     return Boolean(visita);
 }
 
@@ -125,8 +130,8 @@ function partirCliente(cliente) {
 const limpiarParaArchivo = (t) => String(t || '').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
 
 export function nomenclaturaEvidencia({ visita, sector, actividad }, extension) {
-    const fecha = String(visita?.dia || actividad?.fecha_documento || '').slice(0, 10).replace(/-/g, '.')
-        || new Date().toISOString().slice(0, 10).replace(/-/g, '.');
+    // Siempre la fecha del DOCUMENTO: la de la visita no dice de cuándo es el archivo.
+    const fecha = String(actividad?.fecha_documento || '').slice(0, 10).replace(/-/g, '.') || 'SIN FECHA';
     const { numero, nombre } = partirCliente(visita?.cliente);
 
     const partes = [
@@ -150,11 +155,12 @@ function contextoDe(idActividad) {
 }
 
 /** El nombre con el que quedará `archivo` como evidencia de esa actividad. */
-export function nombreParaEvidencia(idActividad, archivo) {
+export function nombreParaEvidencia(idActividad, archivo, fecha_documento) {
     const esPDF = archivo?.type === 'application/pdf';
     const contexto = contextoDe(idActividad);
     if (!contexto) return nombreDeArchivo(archivo || {}, esPDF);
-    return nomenclaturaEvidencia(contexto, esPDF ? 'pdf' : 'jpg');
+    const actividad = fecha_documento ? { ...contexto.actividad, fecha_documento } : contexto.actividad;
+    return nomenclaturaEvidencia({ ...contexto, actividad }, esPDF ? 'pdf' : 'jpg');
 }
 
 /**
