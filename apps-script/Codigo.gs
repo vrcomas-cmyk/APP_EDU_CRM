@@ -529,7 +529,8 @@ var ACCIONES_CON_IDENTIDAD = ['guardarVisitas', 'subirEvidencia', 'guardarEvento
                               'guardarEstrategias', 'leerEstrategias',
                               'leerCatalogosEstrategiaAdmin', 'guardarEstrategiaTipos', 'guardarEtapas',
                               'leerTerritorios', 'guardarTerritorios',
-                              'leerReporteActividades', 'leerGerenteSector', 'guardarGerenteSector',
+                              'leerReporteActividades', 'leerDetalleActividades',
+                              'leerGerenteSector', 'guardarGerenteSector',
                               'leerHistoricoActividades', 'leerHistoricoPlanTrabajo',
                               'guardarCompromisosCalendar', 'leerCompromisosCalendarEquipo',
                               'calendarToken', 'cerrarSesionGoogle'];
@@ -539,7 +540,7 @@ var ACCIONES_CON_IDENTIDAD = ['guardarVisitas', 'subirEvidencia', 'guardarEvento
 // significaba que una subida de evidencia grande (base64, puede tardar varios segundos)
 // bloqueaba hasta 30s la lectura de "Mi día"/Calendario de TODO el equipo, no solo de quien
 // subía. Separarlas es lo que de verdad resuelve la lentitud, más que el tamaño del payload.
-var ACCIONES_DE_LECTURA = ['leerVisitasEquipo', 'leerRevisiones', 'leerRBAC', 'leerFlujos', 'leerEstrategias', 'leerTerritorios', 'leerReporteActividades', 'leerGerenteSector', 'leerHistoricoActividades', 'leerHistoricoPlanTrabajo', 'leerCompromisosCalendarEquipo'];
+var ACCIONES_DE_LECTURA = ['leerVisitasEquipo', 'leerRevisiones', 'leerRBAC', 'leerFlujos', 'leerEstrategias', 'leerTerritorios', 'leerReporteActividades', 'leerDetalleActividades', 'leerGerenteSector', 'leerHistoricoActividades', 'leerHistoricoPlanTrabajo', 'leerCompromisosCalendarEquipo'];
 
 // Acciones que NO escriben en ninguna hoja de cálculo (solo hablan con Google o Supabase), así que
 // tampoco necesitan turnarse detrás del candado global. Antes el login (`canjearCodigoGoogle`) y
@@ -618,6 +619,8 @@ function doPost(e) {
                 return json(guardarTerritorios(body, identidad));
             case 'leerReporteActividades':
                 return json(leerReporteActividades(body, identidad));
+            case 'leerDetalleActividades':
+                return json(leerDetalleActividades(body, identidad));
             case 'leerGerenteSector':
                 return json(leerGerenteSector(identidad));
             case 'leerHistoricoActividades':
@@ -2309,6 +2312,106 @@ function leerReporteActividades(body, identidad) {
         };
     }
     return { status: 'ok', reporte: datos, espejo: true };
+}
+
+/**
+ * Detalle por sector y artículo (ver 20261230_pdt_reporte_detalle.sql). Supabase pone lo
+ * capturado y el alcance; aquí se completa con las hojas de catálogo.
+ */
+function leerDetalleActividades(body, identidad) {
+    var db = SpreadsheetApp.openById(SHEET_DB_ID);
+    var filas = supabaseRPC('pdt_reporte_detalle', {
+        p_correo: identidad.correo,
+        p_desde: body.desde || null,
+        p_hasta: body.hasta || null,
+        p_todas: esAdmin(db, identidad.correo)
+    });
+    if (filas === null) {
+        return { status: 'error', mensaje: 'No se pudo leer el detalle. Intenta de nuevo.' };
+    }
+    return {
+        status: 'ok',
+        filas: completarDetalle(filas, {
+            materiales: tablaDeCatalogo(db, HOJA_MATERIALES),
+            clientes: tablaDeCatalogo(db, HOJA_CLIENTES),
+            ejecutivos: tablaDeCatalogo(db, HOJA_EJECUTIVOS)
+        })
+    };
+}
+
+/** Filas de una hoja como objetos por encabezado. Texto visible: conserva ceros ("019"). */
+function tablaDeCatalogo(db, nombre) {
+    var hoja = db.getSheetByName(nombre);
+    if (!hoja) return [];
+    var datos = hoja.getDataRange().getDisplayValues();
+    return datos.slice(1).map(function (fila) {
+        var o = {};
+        datos[0].forEach(function (titulo, i) { o[String(titulo).trim()] = String(fila[i]).trim(); });
+        return o;
+    });
+}
+
+/** Cruza el detalle con Materiales, Clientes y Ejecutivos. Sin acceso a hojas: solo datos. */
+function completarDetalle(filas, catalogos) {
+    var SIN = 'No Encontrado';
+    var NA = 'No Aplica';
+    function zona(z) { return /^\d+$/.test(z || '') ? ('00' + z).slice(-Math.max(3, z.length)) : (z || ''); }
+    function indice(tabla, llave) {
+        var m = {};
+        tabla.forEach(function (f) { var k = llave(f); if (k && !m[k]) m[k] = f; });
+        return m;
+    }
+    var materiales = indice(catalogos.materiales, function (f) { return f[COL_MATERIAL]; });
+    var clientes = indice(catalogos.clientes, function (f) { return f[COL_CLIENTE]; });
+    var ejecutivos = indice(catalogos.ejecutivos, function (f) {
+        return zona(f[COL_ZONA_EJECUTIVO]) + '|' + f['Gpo Cte'];
+    });
+
+    return filas.map(function (f) {
+        var mat = materiales[String(f.material || '').trim()] || {};
+        var cli = clientes[String(f.cliente || '').trim()] || {};
+        var partes = /^(\d+)[\s\-–:.]*(.*)$/.exec(String(f.cliente || '').trim()) || [];
+
+        var noCliente = f.es_prospecto ? 'PROSPECTO' : (cli['Cliente'] || partes[1] || SIN);
+        var razon = f.es_prospecto ? 'Actualizar BD Clientes'
+            : (cli['Nombre 1'] || partes[2] || f.cliente || SIN);
+        var codigo = f.material ? (mat['Material'] || String(f.material).split(' ')[0]) : NA;
+        var articulo = f.material
+            ? (mat['Texto breve de material'] || String(f.material).replace(/^\S+\s+/, ''))
+            : SIN;
+        var zonaCli = zona(cli[COL_GPO_VENDEDORES]);
+        var gpoCte = cli[COL_GRUPO_CLIENTE] || '';
+        var eje = ejecutivos[zonaCli + '|' + gpoCte];
+        var anio = String(f.fecha_documento || '').slice(0, 4);
+
+        return {
+            no_doc: f.no_doc, id_actividad: f.id_actividad,
+            fecha_carga: f.fecha_carga, fecha_documento: f.fecha_documento,
+            educador: f.educador || f.educador_correo, educador_correo: f.educador_correo,
+            tipo: f.tipo, sector: f.sector,
+            no_cliente: noCliente, razon_social: razon, hospital: f.hospital,
+            grupo_articulo: mat[COL_GRUPO_ARTICULO] || f.sector,
+            codigo: codigo, articulo: articulo,
+            resultado: f.resultado || NA, folio: f.folio || NA,
+            contacto_nombre: f.contacto_nombre, contacto_cargo: f.contacto_cargo,
+            contacto_servicio: f.contacto_servicio,
+            gerencia_marca: f.gerencia_marca || '',
+            id: noCliente + (f.sector || ''),
+            gerente_sector: f.gerente_sector || '',
+            id_cliente: noCliente + ' ' + razon,
+            id_articulo: codigo + ' ' + articulo,
+            id_cliente_articulo: noCliente + codigo,
+            id_cliente_articulo_periodo: noCliente + codigo + anio,
+            id_directorio: eje ? zonaCli + gpoCte : SIN,
+            of_vtas: eje ? eje['Cod Of Vtas'] : SIN,
+            oficina_ventas: eje ? eje['Oficina Ventas'] : SIN,
+            zona: zonaCli || SIN,
+            grupo_clientes: eje ? eje['Grupo Cliente'] : SIN,
+            region: (eje && eje['Región']) || SIN,
+            evidencia_link: f.evidencia_link || '',
+            evidencia_archivo: !!f.evidencia_archivo
+        };
+    });
 }
 
 /**
