@@ -25,7 +25,7 @@ import type {
     IndicadoresEducador, Revision, ResultadoRevision, FlujoRevision, Perfil,
     PendienteRevision, CriterioRevision, SolicitudEliminacion, Comentario, CampoConfigurable, Catalogo, BorradorCatalogo,
     ResultadoFlujo, RolAdmin, CapacidadAdmin, UsuarioAdmin, FlujoAdmin, Estrategia, CatalogoFicha,
-    Pendiente, GerenteSector, ReporteActividades, FiltroReporteActividades,
+    Pendiente, GerenteSector, ReporteActividades, FilaDetalleActividad, FiltroReporteActividades,
     FilaHistoricoActividad, FilaHistoricoPlanTrabajo, TemaPersonalizado,
     CampoFormulario, IdFormulario, ReglasCaptura, AvisoRevision, Desenlace
 } from './tipos';
@@ -280,6 +280,11 @@ export const guardarTerritorios = _sync.guardarTerritorios as (cambios: {
 export const leerReporteActividades = _sync.leerReporteActividades as (
     filtros?: FiltroReporteActividades
 ) => Promise<{ status?: string; reporte: ReporteActividades | null; espejo: boolean; mensaje?: string }>;
+
+/** Detalle por sector y artículo del reporte de actividades. */
+export const leerDetalleActividades = _sync.leerDetalleActividades as (
+    filtros?: { desde?: string; hasta?: string }
+) => Promise<{ status?: string; filas?: FilaDetalleActividad[]; mensaje?: string }>;
 
 /** Qué Sector puede ver cada gerente. Requiere ser admin: el servidor lo vuelve a revisar. */
 export const leerGerenteSector = _sync.leerGerenteSector as () => Promise<

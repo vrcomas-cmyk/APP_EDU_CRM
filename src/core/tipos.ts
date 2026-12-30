@@ -382,6 +382,8 @@ export interface Perfil {
 }
 
 export interface Sesion {
+    /** Sesión propia de la app; falta en sesiones antiguas de Google. */
+    sesion_token?: string;
     correo: string;
     nombre?: string;
     foto?: string;
@@ -714,6 +716,45 @@ export interface BorradorRBAC {
 export interface GerenteSector {
     gerente_correo: string;
     sectores: string[];
+}
+
+/** Una fila del detalle: actividad × sector × material, ya cruzada con los catálogos. */
+export interface FilaDetalleActividad {
+    no_doc: number | null;
+    id_actividad: string;
+    fecha_carga: string;
+    fecha_documento: string;
+    educador: string;
+    educador_correo: string;
+    tipo: string;
+    sector: string;
+    no_cliente: string;
+    razon_social: string;
+    hospital: string;
+    grupo_articulo: string;
+    codigo: string;
+    articulo: string;
+    resultado: string;
+    folio: string;
+    contacto_nombre: string;
+    contacto_cargo: string;
+    contacto_servicio: string;
+    gerencia_marca: string;
+    id: string;
+    gerente_sector: string;
+    id_cliente: string;
+    id_articulo: string;
+    id_cliente_articulo: string;
+    id_cliente_articulo_periodo: string;
+    id_directorio: string;
+    of_vtas: string;
+    oficina_ventas: string;
+    zona: string;
+    grupo_clientes: string;
+    region: string;
+    evidencia_link: string;
+    /** Hay archivo subido, aunque la copia en Drive todavía no exista. */
+    evidencia_archivo: boolean;
 }
 
 /** Una fila granular del reporte: el cliente arma la tabla mensual y el ranking con esto. */

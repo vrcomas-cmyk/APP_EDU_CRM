@@ -821,6 +821,11 @@ export async function leerReporteActividades(filtros = {}) {
     return postear({ action: 'leerReporteActividades', ...filtros });
 }
 
+/** Detalle por sector y artículo, para verlo en tabla y descargarlo. `filtros`: { desde, hasta }. */
+export async function leerDetalleActividades(filtros = {}) {
+    return postear({ action: 'leerDetalleActividades', ...filtros });
+}
+
 /** Qué Sector puede ver cada gerente en el reporte de Actividades. Requiere ser admin. */
 export async function leerGerenteSector() {
     return postear({ action: 'leerGerenteSector' });

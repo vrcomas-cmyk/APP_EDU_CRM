@@ -35,7 +35,8 @@ import type { FilaReporteActividad } from '@core/tipos';
 import type { Medida } from '../../dashboard/components/Medidas';
 import { Dona } from '@shared/components/Dona';
 import { BarraApilada, type FilaApilada } from '@shared/components/BarraApilada';
-import { descargarReporteExcel } from '../services/exportarExcel';
+import { descargarDetalleExcel, descargarReporteExcel } from '../services/exportarExcel';
+import { Detalle, useDetalle } from './Detalle';
 import { CampoFecha } from '@shared/components/CampoFecha';
 import { FiltroPeriodo } from '@shared/components/FiltroPeriodo';
 import { Esqueleto } from '@shared/components/Esqueleto';
@@ -57,12 +58,13 @@ interface Filtro {
     educador: string;
 }
 
-type Pagina = 'resumen' | 'resultado' | 'evaluacion';
+type Pagina = 'resumen' | 'resultado' | 'evaluacion' | 'detalle';
 
 const PESTANAS: Array<{ id: Pagina; etiqueta: string }> = [
     { id: 'resumen', etiqueta: 'Resumen actividades' },
     { id: 'resultado', etiqueta: 'Resultado actividades' },
-    { id: 'evaluacion', etiqueta: 'Resumen: Evaluación' }
+    { id: 'evaluacion', etiqueta: 'Resumen: Evaluación' },
+    { id: 'detalle', etiqueta: 'Detalle' }
 ];
 
 function contarPor(filas: FilaReporteActividad[], clave: (f: FilaReporteActividad) => string): Medida[] {
@@ -137,6 +139,15 @@ export function ReporteActividades() {
     const activos = [filtro.sector, filtro.actividad, filtro.educador].filter(Boolean).length;
 
     const enEsta = pagina === 'evaluacion' ? filtradasEvaluacion : filtradas;
+
+    // El detalle pesa más que las gráficas: solo se pide al abrir su pestaña.
+    const detalle = useDetalle(pagina === 'detalle', filtro.desde, filtro.hasta);
+    const detalleFiltrado = useMemo(() => detalle.filas.filter(f =>
+        (!filtro.sector || f.sector === filtro.sector)
+        && (!filtro.actividad || f.tipo === filtro.actividad)
+        && (!filtro.educador || f.educador_correo === filtro.educador)
+    ), [detalle.filas, filtro.sector, filtro.actividad, filtro.educador]);
+    const cuantos = pagina === 'detalle' ? detalleFiltrado.length : enEsta.length;
     const puedeExportar = puede('visitas', 'exportar');
 
     return (
@@ -185,7 +196,7 @@ export function ReporteActividades() {
 
                 <div className="filtros-pie">
                     <span className="sector-cuenta">
-                        {enEsta.length} registro{enEsta.length === 1 ? '' : 's'} en el resultado
+                        {cuantos} registro{cuantos === 1 ? '' : 's'} en el resultado
                     </span>
                     {activos > 0 && (
                         <button type="button" className="btn-txt"
@@ -194,7 +205,10 @@ export function ReporteActividades() {
                         </button>
                     )}
                     {puedeExportar && (
-                        <button type="button" className="btn" onClick={() => descargarReporteExcel(enEsta)}>
+                        <button type="button" className="btn" disabled={cuantos === 0}
+                                onClick={() => (pagina === 'detalle'
+                                    ? descargarDetalleExcel(detalleFiltrado)
+                                    : descargarReporteExcel(enEsta))}>
                             Descargar Excel
                         </button>
                     )}
@@ -206,7 +220,9 @@ export function ReporteActividades() {
             )}
             {error && <EstadoError queCargaba="el reporte" detalle={error} />}
 
-            {cargando && filas.length === 0 ? (
+            {pagina === 'detalle' ? (
+                <Detalle filas={detalleFiltrado} cargando={detalle.cargando} error={detalle.error} />
+            ) : cargando && filas.length === 0 ? (
                 <Esqueleto />
             ) : enEsta.length === 0 ? (
                 <EstadoVacio titulo="Nada que mostrar todavía" texto={<>Prueba ampliar el rango de fechas, o revisa en Administración → Accesos → Sectores
